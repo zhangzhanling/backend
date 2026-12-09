@@ -1,0 +1,16 @@
+{
+  "name": "knowledge-base-backend",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "个人 AI 知识库后端 — 迁移工具链（node-pg-migrate）",
+  "dependencies": {
+    "express": "^5.3.0",
+    "pg": "^8.13.0",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0"
+  },
+  "devDependencies": {
+    "node-pg-migrate": "^8.0.0"
+  }
+}

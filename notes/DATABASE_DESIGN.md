@@ -1,6 +1,6 @@
 # DATABASE_DESIGN.md — 个人 AI 知识库 · 数据库设计（草案 v0.1）
 
-> 状态：**已审查 v0.2**（2026-11-06 学习者完成 A–D 组 design review，两处修订：collection_item.resource_id 改 CASCADE、resource 加部分唯一索引与行级 CHECK）。下一步：按本设计生成建表 SQL（0001_init.sql）并在 knowledge_base 库执行。
+> 状态：**已落库 v1.0**（2026-12-03）：建表 SQL 经 node-pg-migrate 落成 `migrations/20261106_0001_init.js` + `20261203_0002_reverse_lookup_indexes.js`，在 knowledge_base 库执行并双向验证（down/up）；双账号 kb_migrate/kb_app 见 `scripts/20261203_roles.sql`。原 0001_init.sql 存档 `notes/archive/`。
 > 数据库：PostgreSQL 16。约定：小写蛇形命名；时间默认 `timestamptz`；主键默认 `bigint GENERATED ALWAYS AS IDENTITY`（模块 B Day 1 Q8 决策：默认 bigint）。
 
 ---
@@ -160,3 +160,49 @@ B 组：4 ✅ 5 ✅ 7 ✅（RESTRICT 经复核同意）。6 审查者初判"没�
 2. 分享功能（Day 1 Q3：share_token）需要独立 `share_link` 表——M2 之后按需添加，不影响本草案。
 3. document 状态机、处理任务的幂等/重试设计——M4 专项。
 4. 计数类反规范化（resource 冗余 tag 数量等）——Day 3 Q5 决策：**暂不做**，实测有热点再议。
+
+---
+
+## 五、事务与并发设计（M3 验收，2026-11-30）
+
+> 依据：B4 Day 9–12 题组与对打实验闭环。**注意**：本节的 `favorite_count` 为 Day 12 教学场景字段；正式 schema 按 Day 3 D4 决策**暂不做计数反规范化**。若未来引入，必须采用本节模式。
+
+### 5.1 收藏写入的并发方案（幂等三层防护）
+
+**约束地基**：`collection_item` 的 **PK (collection_id, resource_id)**——"同一收藏集不重复收同一资源"（三点二已定型）。
+
+**写入时序（单事务、单连接，affected rows 门控）**：
+
+```sql
+BEGIN;
+INSERT INTO collection_item (collection_id, resource_id)
+VALUES ($1, $2)
+ON CONFLICT (collection_id, resource_id) DO NOTHING;   -- ① 幂等安全阀
+-- ② 应用层检查 affected rows：
+--    = 1 → 新收藏，执行后续写；= 0 → 重试/双击，跳过
+-- （若引入计数列，此处才执行 UPDATE resource SET favorite_count = favorite_count + 1）
+COMMIT;
+```
+
+**异常路径矩阵**：
+
+| 路径 | 表现 | 结果 |
+|---|---|---|
+| 重试 / 双击 | ON CONFLICT 命中，0 行 | 跳过后续写，效果 ≡ 执行一次 |
+| 并发同键 | 后到者锁等待先到者裁决（transactionid 锁） | 先到提交 → 后到 0 行；先到回滚 → 后到补位；不报错 |
+| 事务中语句报错 | 整体 aborted，ROLLBACK | 无半截状态 |
+| 40P01 / 40001 | 被杀 | 应用捕获后整体重跑，DO NOTHING 保证无重复 |
+| 外键不存在 | 23503 | 报错回滚，业务参数校验 |
+
+**工程实现要点（Node/pg）**：同一连接执行事务（`pool.connect()` 独占，禁用 `pool.query()` 逐条随机连接）；`res.rowCount` 为门控信号；catch 中必回滚再 release；40P01/40001/23505 分类处理（前两者可重试）。
+
+### 5.2 并发控制选型规则（B4 沉淀）
+
+| 信号 | 方案 |
+|---|---|
+| 同一记录反复写入/上报/重试 | **ON CONFLICT upsert**（天然幂等，无失败路径） |
+| 多人同时改同一行、后写须防覆盖 | **乐观锁**（version 列，0 行 = 冲突 → 重读/409） |
+| 检查-行动、超卖零容忍、失败代价大 | **悲观锁**（FOR UPDATE，需配防死锁六条） |
+| 纯累加计算 | **原子自增**（`SET c = c + 1` 一条语句，绝不拆 read-modify-write） |
+
+**版本列纪律**：version NOT NULL DEFAULT 1；必须 `version = version + 1`；不要用时间戳代替版本号。

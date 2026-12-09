@@ -1,0 +1,9 @@
+{
+  "name": "day15-connection-pool",
+  "private": true,
+  "version": "1.0.0",
+  "description": "模块 B Day 15 连接池实验",
+  "dependencies": {
+    "pg": "^8.13.0"
+  }
+}

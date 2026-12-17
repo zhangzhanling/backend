@@ -1,10 +1,12 @@
 import pg from 'pg'
+import config from './config.js'
+
 const db = new pg.Pool({
   host: 'localhost',
   port: 5432,
-  user: 'postgres',
-  password: 'a123456',
-  database: 'sandbox',
+  user: config.user,
+  password: config.password,
+  database: config.database,
   max: 10
 })
 

@@ -32,6 +32,7 @@
 
 M:N 两处：collection ↔ resource（经 collection_item）、resource ↔ tag（经 resource_tag）。
 1:1 一处：resource ↔ resource_content（冷热分离，Day 3 Q3 决策）。
+已读关系一处："user" ↔ resource（经 read_events，1:N 最新状态版，2026-12-09 D5 决策，图中省略）。
 
 ---
 
@@ -113,6 +114,18 @@ M:N 两处：collection ↔ resource（经 collection_item）、resource ↔ tag
 | | | **PK (collection_id, resource_id)** | 同一收藏集不重复收同一资源 |
 | created_at | timestamptz | NOT NULL DEFAULT now() | |
 
+### read_events
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| user_id | bigint | NOT NULL FK→"user" ON DELETE CASCADE | |
+| resource_id | bigint | NOT NULL FK→resource ON DELETE CASCADE | |
+| | | **PK (user_id, resource_id)** | 同一用户只能已读一次同一资源（重复读只更新时间戳，见下） |
+| read_at | timestamptz | NOT NULL DEFAULT now() | 最近一次阅读时间 |
+
+- 写入幂等（2026-12-09 决策，选"最新状态版"）：`INSERT … ON CONFLICT (user_id, resource_id) DO UPDATE SET read_at = now()`——唯一约束兜底，重复提交/重试只是刷新时间戳。放弃"读历史版"（PK 含 read_at 可记多次），理由：当前业务只关心"是否已读/何时最近读过"，读历史无消费者。若未来要阅读统计，重审。
+- ~~resource_favorite~~ **已删除**（2026-12-09 产品决策）：产品上无独立"喜欢"概念，"喜欢"="收藏进收藏集"，由 collection/collection_item 表达。本节原草案曾建此表，审查后整表删除——设计决策包含"删表"，勿留僵尸表。
+
 ### document（解析产物，M4 阶段细化）
 
 | 列 | 类型 | 约束 | 说明 |
@@ -155,8 +168,9 @@ B 组：4 ✅ 5 ✅ 7 ✅（RESTRICT 经复核同意）。6 审查者初判"没�
 - D2：分享功能确认需要；建议 M2 阶段加（依赖认证/权限体系就位）。
 - D3：已讲解——document 状态机/任务幂等重试属模块 E 异步任务专项，M4 处理，仅登记。
 - D4 ✅：反规范化暂不做。
+- D5（2026-12-09，模块 D Day 1）：✅ 已拍板——产品上无独立"喜欢"概念，`resource_favorite` 表删除（"喜欢"="收藏"，归 collection/collection_item）；新增 `read_events` 表（PK (user_id, resource_id)，upsert 幂等，选"最新状态版"放弃读历史）。**教学点：设计前必先问"业务真的需要吗"，删表与建表同为设计决策。**
 
-1. resource.url 是否需要 UNIQUE(user_id, url)？——防止同一用户重复收藏同一链接，但笔记型资源可能没有 url。**待产品决策**。
+1. ~~resource.url 是否需要 UNIQUE(user_id, url)？~~——**已拍板（2026-11-06）**：需要，落实为部分唯一索引 UNIQUE(user_id, url) WHERE deleted_at IS NULL（见二、resource 表与 D1 审查记录）。
 2. 分享功能（Day 1 Q3：share_token）需要独立 `share_link` 表——M2 之后按需添加，不影响本草案。
 3. document 状态机、处理任务的幂等/重试设计——M4 专项。
 4. 计数类反规范化（resource 冗余 tag 数量等）——Day 3 Q5 决策：**暂不做**，实测有热点再议。

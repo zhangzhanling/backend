@@ -1,0 +1,13 @@
+master 启动，fork 12 个 worker
+worker 61332 就绪
+worker 72460 就绪
+worker 73064 就绪
+worker 38784 就绪
+worker 36188 就绪
+worker 11664 就绪
+worker 53832 就绪
+worker 14072 就绪
+worker 63788 就绪
+worker 52968 就绪
+worker 30580 就绪
+worker 29800 就绪

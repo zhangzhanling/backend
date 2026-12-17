@@ -1,0 +1,3 @@
+npm warn Unknown user config "home". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+[seed] 2 个用户已就绪（argon2 哈希）
+[day09 v3] 实验服务器就绪: http://localhost:3100 (access TTL 900s, ✅ 设防模式：owner 过滤已启用)
